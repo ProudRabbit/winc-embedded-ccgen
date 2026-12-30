@@ -29,3 +29,10 @@ After building, the development binary is copied to `.winc-bin/winc-embedded-ccg
 Project parsing and generation are independent of the Winc protocol. `--generate <workspace> --project <file>` exercises the same parser and generator from a terminal, which is useful for checking real Keil/IAR projects without writing into their source directories.
 
 The active Target/configuration is stored in `.winc/compiler-command/state.json`. Each generated target also has a copy under `.winc/compiler-command/databases/`; only the selected target is written to the workspace root as `compile_commands.json`.
+
+## Releasing
+
+1. Update the version in `Cargo.toml` and the newest `CHANGELOG.md` heading, then commit and push to `main`.
+2. Run the `Release Windows plugin` workflow from `main` with the version, or push a matching `vX.Y.Z` tag.
+3. The workflow tests and builds the plugin, writes the version and binary metadata to `plugin.json`, commits that metadata to `main`, aligns the tag with the metadata commit, and creates a GitHub Release without overwriting existing releases.
+4. Update the Winc Registry PR to the metadata commit and link the workflow run shown in the release summary.

@@ -1,0 +1,232 @@
+name: Release Windows plugin
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Plugin version to release (for example 0.2.0 or v0.2.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Validate release
+        id: validate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_INPUT: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $false
+          $event = $env:GITHUB_EVENT_NAME
+          if ($event -eq "workflow_dispatch") {
+            if ($env:GITHUB_REF -ne "refs/heads/main") {
+              throw "Manual releases must be started from main."
+            }
+            $version = $env:RELEASE_INPUT.Trim()
+            if ($version -match '^[vV]') {
+              $version = $version.Substring(1)
+            }
+          } elseif ($event -eq "push") {
+            $tag = $env:GITHUB_REF_NAME
+            if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
+              throw "Release tag '$tag' must look like v0.2.0."
+            }
+            $version = $tag.Substring(1)
+          } else {
+            throw "Unsupported release event '$event'."
+          }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Release version '$version' must be a three-part semantic version."
+          }
+          $tag = "v$version"
+
+          $metadata = cargo metadata --locked --manifest-path plugins/embedded-ccgen/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json
+          $cargoVersion = ($metadata.packages | Where-Object { $_.name -eq "winc-embedded-ccgen" }).version
+          if ($cargoVersion -ne $version) {
+            throw "Cargo.toml version '$cargoVersion' does not match release version '$version'."
+          }
+
+          $heading = Get-Content "plugins/embedded-ccgen/CHANGELOG.md" |
+            Where-Object { $_ -match '^## ' } |
+            Select-Object -First 1
+          if ($heading -ne "## $version") {
+            throw "The newest CHANGELOG.md heading '$heading' does not match release version '$version'."
+          }
+
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            throw "Release '$tag' already exists; published releases are not overwritten."
+          }
+
+          $remoteTag = git ls-remote --tags origin "refs/tags/$tag"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Unable to check remote tags."
+          }
+          if ($event -eq "workflow_dispatch" -and $remoteTag) {
+            throw "Tag '$tag' already exists; use a new version."
+          }
+          if ($event -eq "push") {
+            $tagCommit = git ls-remote origin "refs/tags/$tag^{}"
+            if ($LASTEXITCODE -ne 0 -or -not $tagCommit) {
+              throw "Unable to resolve pushed tag '$tag'."
+            }
+            if (($tagCommit -split "`t")[0] -ne $env:GITHUB_SHA) {
+              throw "Tag '$tag' does not point to this workflow commit."
+            }
+          }
+
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path plugins/embedded-ccgen/Cargo.toml --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --manifest-path plugins/embedded-ccgen/Cargo.toml -- -D warnings
+
+      - name: Test
+        run: cargo test --manifest-path plugins/embedded-ccgen/Cargo.toml
+
+      - name: Build release
+        run: cargo build --release --manifest-path plugins/embedded-ccgen/Cargo.toml
+
+      - name: Package release
+        id: package
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "plugins/embedded-ccgen/target/release/winc-embedded-ccgen.exe"
+          $zip = Join-Path $PWD "embedded-ccgen-windows-x64.zip"
+          Compress-Archive -LiteralPath $exe -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $size = (Get-Item $zip).Length
+          "hash=$hash" >> $env:GITHUB_OUTPUT
+          "size=$size" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-ccgen-windows-x64
+          path: embedded-ccgen-windows-x64.zip
+
+      - name: Commit release metadata
+        id: metadata
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.validate.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.validate.outputs.version }}
+          PACKAGE_HASH: ${{ steps.package.outputs.hash }}
+          PACKAGE_SIZE: ${{ steps.package.outputs.size }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $false
+          $tag = $env:RELEASE_TAG
+          $path = "plugins/embedded-ccgen/plugin.json"
+          $manifest = Get-Content -Raw $path | ConvertFrom-Json
+          $manifest.version = $env:RELEASE_VERSION
+          $binary = $manifest.main.binaries.'windows-x64'
+          if (-not $binary) {
+            throw "plugin.json is missing main.binaries.windows-x64."
+          }
+          $binary.url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/embedded-ccgen-windows-x64.zip"
+          $binary.sha256 = $env:PACKAGE_HASH
+          $binary.size = [int64]$env:PACKAGE_SIZE
+          $manifest | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8NoBOM $path
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git fetch origin main
+          $head = git rev-parse HEAD
+          $originMain = git rev-parse origin/main
+          if ($head -ne $originMain) {
+            throw "main moved while the release was building. Restart the release from the latest main."
+          }
+
+          $needsPush = $false
+          git diff --quiet -- $path
+          if ($LASTEXITCODE -ne 0) {
+            git add $path
+            git commit -m "chore: update release binary metadata [skip ci]"
+            $needsPush = $true
+          }
+
+          $commit = git rev-parse HEAD
+          if ($env:GITHUB_EVENT_NAME -eq "push") {
+            git tag -f $tag $commit
+            git push --atomic origin "HEAD:main" "+refs/tags/$tag"
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to publish the metadata commit and align tag '$tag'."
+            }
+          } elseif ($needsPush) {
+            git push origin "HEAD:main"
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to push release metadata to main."
+            }
+          }
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.validate.outputs.tag }}
+          RELEASE_COMMIT: ${{ steps.metadata.outputs.commit }}
+          PACKAGE_HASH: ${{ steps.package.outputs.hash }}
+          PACKAGE_SIZE: ${{ steps.package.outputs.size }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:RELEASE_TAG
+          $commit = $env:RELEASE_COMMIT
+          $runUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          $notes = "Windows x64 build from GitHub Actions.`n`nRelease commit: $commit`nWorkflow run: $runUrl`nSHA-256: $env:PACKAGE_HASH`nSize: $env:PACKAGE_SIZE bytes"
+          if ($env:GITHUB_EVENT_NAME -eq "push") {
+            gh release create $tag "embedded-ccgen-windows-x64.zip" `
+              --repo $env:GITHUB_REPOSITORY `
+              --title $tag `
+              --notes $notes
+          } else {
+            gh release create $tag "embedded-ccgen-windows-x64.zip" `
+              --repo $env:GITHUB_REPOSITORY `
+              --target $commit `
+              --title $tag `
+              --notes $notes
+          }
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to create release '$tag'."
+          }
+
+      - name: Write release summary
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.validate.outputs.tag }}
+          RELEASE_COMMIT: ${{ steps.metadata.outputs.commit }}
+          PACKAGE_HASH: ${{ steps.package.outputs.hash }}
+          PACKAGE_SIZE: ${{ steps.package.outputs.size }}
+        run: |
+          $runUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          "## Release $env:RELEASE_TAG" | Add-Content $env:GITHUB_STEP_SUMMARY
+          "" | Add-Content $env:GITHUB_STEP_SUMMARY
+          "- Release commit: $env:RELEASE_COMMIT" | Add-Content $env:GITHUB_STEP_SUMMARY
+          "- Workflow run: $runUrl" | Add-Content $env:GITHUB_STEP_SUMMARY
+          "- SHA-256: $env:PACKAGE_HASH" | Add-Content $env:GITHUB_STEP_SUMMARY
+          "- Size: $env:PACKAGE_SIZE bytes" | Add-Content $env:GITHUB_STEP_SUMMARY

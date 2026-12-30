@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path plugins/embedded-ccgen/Cargo.toml --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --manifest-path plugins/embedded-ccgen/Cargo.toml -- -D warnings
+
+      - name: Test
+        run: cargo test --manifest-path plugins/embedded-ccgen/Cargo.toml
+
+      - name: Build release
+        run: cargo build --release --manifest-path plugins/embedded-ccgen/Cargo.toml
+
+      - name: Package artifact
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "plugins/embedded-ccgen/target/release/winc-embedded-ccgen.exe"
+          $zip = Join-Path $PWD "embedded-ccgen-windows-x64.zip"
+          Compress-Archive -LiteralPath $exe -DestinationPath $zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-ccgen-windows-x64
+          path: embedded-ccgen-windows-x64.zip
