@@ -1,6 +1,6 @@
-# Developing 生成Embed编译数据库
+# Developing Embedded CCGen
 
-生成Embed编译数据库 is a Rust Winc code plugin. Winc starts `winc-embedded-ccgen.exe` on demand and exchanges JSON-RPC messages over standard input and output. The process renders the sidebar page, discovers projects directly in the workspace, and writes generated files directly to the workspace.
+Embedded CCGen is a Rust Winc code plugin. Winc starts `winc-embedded-ccgen.exe` on demand and exchanges JSON-RPC messages over standard input and output. The process renders the sidebar page, discovers projects directly in the workspace, and writes generated files directly to the workspace.
 
 ## Project layout
 
