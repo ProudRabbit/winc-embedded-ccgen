@@ -4,8 +4,6 @@
 
 **生成Embed编译数据库**是一个 Winc 代码插件，用于为 Keil MDK 和 IAR Embedded Workbench 工程生成 clangd 使用的 `compile_commands.json` 和 `.clangd` 配置。
 
-当前版本：`0.1.0`
-
 ## 文档
 
 - [插件完整说明](plugins/embedded-ccgen/README.md)
@@ -14,7 +12,7 @@
 
 ## 安装与发布
 
-- [GitHub Release v0.1.0](https://github.com/ProudRabbit/winc-embedded-ccgen/releases/tag/v0.1.0)
+- [GitHub Releases](https://github.com/ProudRabbit/winc-embedded-ccgen/releases)
 - 开发模式：在 Winc 中加载 `plugins/embedded-ccgen` 目录
 - 预编译程序由 `plugin.json` 的 `main.binaries.windows-x64` 自动下载
 
