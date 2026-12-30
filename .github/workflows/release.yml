@@ -87,11 +87,12 @@ jobs:
             throw "Tag '$tag' already exists; use a new version."
           }
           if ($event -eq "push") {
-            $tagCommit = git ls-remote origin "refs/tags/$tag^{}"
-            if ($LASTEXITCODE -ne 0 -or -not $tagCommit) {
+            $tagRefs = git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}"
+            if ($LASTEXITCODE -ne 0 -or -not $tagRefs) {
               throw "Unable to resolve pushed tag '$tag'."
             }
-            if (($tagCommit -split "`t")[0] -ne $env:GITHUB_SHA) {
+            $tagCommit = (($tagRefs | Select-Object -Last 1) -split "`t")[0]
+            if ($tagCommit -ne $env:GITHUB_SHA) {
               throw "Tag '$tag' does not point to this workflow commit."
             }
           }
