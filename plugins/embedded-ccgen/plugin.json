@@ -8,22 +8,32 @@
   "description": "%plugin.description%",
   "version": "0.1.0",
   "winc": ">=0.4.0",
-  "platforms": ["windows"],
+  "platforms": [
+    "windows"
+  ],
   "permissions": [
-    { "kind": "process", "command": "${plugin:dir}/.winc-bin/winc-embedded-ccgen.exe" },
+    {
+      "kind": "process",
+      "command": "${plugin:dir}/.winc-bin/winc-embedded-ccgen.exe"
+    },
     "file"
   ],
   "main": {
     "command": {
       "windows": "${plugin:dir}/.winc-bin/winc-embedded-ccgen.exe"
     },
-    "documents": ["c", "cpp"],
-    "platforms": ["windows"],
+    "documents": [
+      "c",
+      "cpp"
+    ],
+    "platforms": [
+      "windows"
+    ],
     "binaries": {
       "windows-x64": {
         "url": "https://github.com/ProudRabbit/winc-embedded-ccgen/releases/download/v0.1.0/embedded-ccgen-windows-x64.zip",
-        "sha256": "b28d2333af2fae10fd7eef2b2301f92beaaa5da5a70c2def321e354dcda4c7d0",
-        "size": 375434
+        "sha256": "ec57785997b38a1e9db1103a5af8b98ba9045bce5a1db08ceef288d6425769c5",
+        "size": 324042
       }
     }
   },
