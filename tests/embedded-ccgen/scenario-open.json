@@ -1,0 +1,33 @@
+{
+  "name": "open-compile-db-page",
+  "steps": [
+    {
+      "send": {
+        "method": "winc/pageOpened",
+        "params": {
+          "page": "compile-db",
+          "tab": 1
+        }
+      }
+    },
+    {
+      "expect": {
+        "method": "winc/render",
+        "params": {
+          "page": "compile-db",
+          "tab": 1,
+          "nodes": "$any"
+        }
+      }
+    },
+    {
+      "expect": {
+        "method": "winc/setStatus",
+        "params": {
+          "id": "project-info",
+          "text": "$any"
+        }
+      }
+    }
+  ]
+}

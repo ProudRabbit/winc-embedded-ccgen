@@ -1,0 +1,3 @@
+plugins/embedded-ccgen/target/
+plugins/embedded-ccgen/.winc-bin/
+.wp/

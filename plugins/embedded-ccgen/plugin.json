@@ -1,0 +1,41 @@
+{
+  "$schema": "https://winc.si/schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "type": "code",
+  "license": "MIT",
+  "id": "proudrabbit.embedded-ccgen",
+  "name": "%plugin.name%",
+  "description": "%plugin.description%",
+  "version": "0.1.0",
+  "winc": ">=0.3.602",
+  "platforms": ["windows"],
+  "permissions": [
+    { "kind": "process", "command": "${plugin:dir}/.winc-bin/winc-embedded-ccgen.exe" },
+    "file"
+  ],
+  "main": {
+    "command": {
+      "windows": "${plugin:dir}/.winc-bin/winc-embedded-ccgen.exe"
+    },
+    "documents": ["*"],
+    "platforms": ["windows"]
+  },
+  "contributes": {
+    "pages": [
+      {
+        "id": "compile-db",
+        "title": "%page.title%",
+        "where": "sidebar",
+        "icon": "winc:database"
+      }
+    ],
+    "buttons": [
+      {
+        "command": "page:proudrabbit.embedded-ccgen.compile-db",
+        "where": "statusBar",
+        "title": "%button.open%",
+        "icon": "winc:database"
+      }
+    ]
+  }
+}
