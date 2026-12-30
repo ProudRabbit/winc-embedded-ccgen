@@ -779,15 +779,19 @@ fn read_xml_text(path: &Path) -> Result<String, String> {
         fs::read(path).map_err(|error| format!("Failed to read {}: {error}", path.display()))?;
     if bytes.starts_with(&[0xff, 0xfe]) {
         let units = bytes[2..]
-            .chunks_exact(2)
-            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|chunk| u16::from_le_bytes(*chunk))
             .collect::<Vec<_>>();
         return Ok(String::from_utf16_lossy(&units));
     }
     if bytes.starts_with(&[0xfe, 0xff]) {
         let units = bytes[2..]
-            .chunks_exact(2)
-            .map(|chunk| u16::from_be_bytes([chunk[0], chunk[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|chunk| u16::from_be_bytes(*chunk))
             .collect::<Vec<_>>();
         return Ok(String::from_utf16_lossy(&units));
     }
