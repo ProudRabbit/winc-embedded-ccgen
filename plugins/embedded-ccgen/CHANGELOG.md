@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- Split CI and release workflows so GitHub Actions builds and publishes releases.
+- Let the release workflow update `plugin.json` version and binary metadata from a version input or tag.
+- Remove plugin version numbers from the README files.
+
 ## 0.1.0
 
 - Add a Winc code-plugin sidebar for Keil MDK and IAR projects.
