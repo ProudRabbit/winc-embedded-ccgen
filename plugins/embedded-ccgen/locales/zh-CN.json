@@ -22,6 +22,7 @@
   "status.generated": "已为 {target} 生成 {files} 条编译命令。",
   "status.project_error": "工程解析失败：{error}",
   "notice.generated": "编译数据库已生成。若 clangd 未自动刷新，请在命令面板手动执行“重启语言服务器（Restart Language Server）”。",
+  "notice.backups": "替换前已备份原有文件：{files}",
   "details.title": "当前目标",
   "details.ide": "IDE",
   "details.project": "工程",
@@ -34,5 +35,6 @@
   "output.title": "生成文件",
   "output.database": "编译数据库",
   "output.clangd": "clangd 配置",
-  "output.cache": "目标缓存"
+  "output.cache": "目标缓存",
+  "output.backup": "备份"
 }

@@ -76,6 +76,10 @@ pub struct PluginState {
     pub selected_targets: std::collections::BTreeMap<String, String>,
     #[serde(default = "default_true")]
     pub auto_generate: bool,
+    #[serde(default)]
+    pub last_database_hash: Option<String>,
+    #[serde(default)]
+    pub last_clangd_hash: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -88,6 +92,8 @@ impl Default for PluginState {
             selected_project: None,
             selected_targets: std::collections::BTreeMap::new(),
             auto_generate: true,
+            last_database_hash: None,
+            last_clangd_hash: None,
         }
     }
 }
@@ -102,4 +108,5 @@ pub struct GenerationSummary {
     pub database_path: PathBuf,
     pub clangd_path: PathBuf,
     pub cache_path: PathBuf,
+    pub backups: Vec<PathBuf>,
 }

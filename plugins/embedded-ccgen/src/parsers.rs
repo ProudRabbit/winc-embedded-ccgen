@@ -573,7 +573,7 @@ fn parse_misc_into(
     iar_toolkit: Option<&Path>,
     additions: &mut Additions,
 ) {
-    let tokens = tokenize(raw, false);
+    let tokens = tokenize(raw, false, false);
     let mut index = 0usize;
     while index < tokens.len() {
         let token = &tokens[index];
@@ -795,23 +795,21 @@ fn read_xml_text(path: &Path) -> Result<String, String> {
     Ok(String::from_utf8_lossy(bytes).into_owned())
 }
 
-fn split_define_list(raw: &str) -> Vec<String> {
-    tokenize(raw, true)
+pub(crate) fn split_define_list(raw: &str) -> Vec<String> {
+    tokenize(raw, true, true)
         .into_iter()
         .filter(|value| !value.is_empty())
         .collect()
 }
 
-fn tokenize(raw: &str, comma_delimiter: bool) -> Vec<String> {
+fn tokenize(raw: &str, comma_delimiter: bool, preserve_quotes: bool) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut quote = None;
     let mut chars = raw.chars().peekable();
     while let Some(character) = chars.next() {
         if let Some(active_quote) = quote {
-            if character == active_quote {
-                quote = None;
-            } else if character == '\\' && active_quote == '"' {
+            if character == '\\' && active_quote == '"' {
                 if let Some(next) = chars.peek().copied()
                     && (next == '"' || next == '\\')
                 {
@@ -819,13 +817,32 @@ fn tokenize(raw: &str, comma_delimiter: bool) -> Vec<String> {
                     continue;
                 }
                 current.push(character);
+            } else if character == active_quote {
+                quote = None;
+                if preserve_quotes {
+                    current.push(character);
+                }
             } else {
                 current.push(character);
             }
             continue;
         }
         match character {
-            '"' | '\'' => quote = Some(character),
+            '\\' => {
+                if let Some(next) = chars.peek().copied()
+                    && (next == '"' || next == '\'' || (comma_delimiter && next == ','))
+                {
+                    current.push(chars.next().unwrap());
+                    continue;
+                }
+                current.push(character);
+            }
+            '"' | '\'' => {
+                quote = Some(character);
+                if preserve_quotes {
+                    current.push(character);
+                }
+            }
             value if value.is_whitespace() || (comma_delimiter && value == ',') => {
                 if !current.is_empty() {
                     tokens.push(std::mem::take(&mut current));
@@ -986,6 +1003,10 @@ fn find_keil_root() -> Option<PathBuf> {
 
 fn normalize_keil_root(path: &Path) -> Option<PathBuf> {
     let path = normalize_lexical(path);
+    let text = path.to_string_lossy();
+    if text.starts_with("\\\\") || text.starts_with("//") {
+        return None;
+    }
     if path.join("ARM").is_dir() {
         return Some(path);
     }
@@ -1012,19 +1033,26 @@ pub(crate) fn keil_builtin_include_paths(
     let mut paths = Vec::new();
     if is_armclang {
         let mut toolchain = toolchain_hint.and_then(|hint| {
-            let cleaned = hint
-                .trim()
-                .trim_matches('"')
-                .trim_start_matches(".\\")
-                .trim_start_matches("./")
-                .replace('/', std::path::MAIN_SEPARATOR_STR);
-            let hinted = PathBuf::from(cleaned);
-            let candidates = if hinted.is_absolute() {
-                vec![hinted]
-            } else {
-                vec![arm_root.join(&hinted), root.join(&hinted)]
-            };
-            candidates.into_iter().find(|candidate| candidate.is_dir())
+            let cleaned = hint.trim().trim_matches('"').trim();
+            let relative = Path::new(cleaned);
+            if relative.is_absolute()
+                || relative.components().any(|component| {
+                    matches!(
+                        component,
+                        Component::Prefix(_) | Component::RootDir | Component::ParentDir
+                    )
+                })
+            {
+                return None;
+            }
+            let root_canonical = fs::canonicalize(&arm_root).ok()?;
+            [arm_root.join(relative), root.join(relative)]
+                .into_iter()
+                .find(|candidate| {
+                    candidate.is_dir()
+                        && fs::canonicalize(candidate)
+                            .is_ok_and(|canonical| canonical.starts_with(&root_canonical))
+                })
         });
         if toolchain.is_none() {
             let default_toolchain = arm_root.join("ARMCLANG");

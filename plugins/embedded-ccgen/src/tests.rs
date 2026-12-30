@@ -3,9 +3,10 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::generator;
-use crate::model::Ide;
+use crate::model::{Ide, PluginState};
 use crate::parsers::{
     discover_projects, keil_builtin_include_paths, normalize_lexical, parse_iar_project,
+    split_define_list,
 };
 
 fn fixture_workspace() -> PathBuf {
@@ -55,7 +56,7 @@ fn parses_and_generates_fixture_projects() {
     assert_eq!(debug.define_count, 3);
     assert!(debug.include_count >= 2);
 
-    let summary = generator::generate(&workspace, iar, debug).unwrap();
+    let summary = generator::generate(&workspace, iar, debug, &mut PluginState::default()).unwrap();
     assert_eq!(summary.entries, 3);
     assert!(!workspace.join("compiler_command.json").exists());
     let generated: serde_json::Value =
@@ -126,7 +127,8 @@ fn adds_toolchain_system_includes() {
     );
 
     let output = temporary_output("system-includes");
-    let summary = generator::generate(&output, &project, debug).unwrap();
+    let summary =
+        generator::generate(&output, &project, debug, &mut PluginState::default()).unwrap();
     let generated: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&summary.database_path).unwrap()).unwrap();
     let arguments = generated[0]["arguments"].as_array().unwrap();
@@ -151,5 +153,66 @@ fn adds_toolchain_system_includes() {
             .iter()
             .any(|path| path.ends_with(Path::new("clang").join("13.0.0").join("include")))
     );
+    let unc_includes =
+        keil_builtin_include_paths(Some(&keil_root), Some(r"\\host\share\ARMCLANG"), true);
+    assert!(unc_includes.is_empty());
     let _ = fs::remove_dir_all(&keil_root);
+}
+
+#[test]
+fn splits_escaped_string_defines() {
+    assert_eq!(
+        split_define_list(r#"VERSION=\"1.0\",USE_HAL,STM32F4"#),
+        vec![r#"VERSION="1.0""#, "USE_HAL", "STM32F4"]
+    );
+}
+
+#[test]
+fn backs_up_foreign_outputs_once_and_preserves_existing_backups() {
+    let workspace = fixture_workspace();
+    let project_path = workspace.join("iar").join("IarDemo.ewp");
+    let configs = parse_iar_project(&project_path, None).unwrap();
+    let project = crate::model::Project {
+        ide: Ide::Iar,
+        path: project_path,
+        configs,
+        error: None,
+    };
+    let debug = project
+        .configs
+        .iter()
+        .find(|config| config.name == "Debug")
+        .unwrap();
+    let release = project
+        .configs
+        .iter()
+        .find(|config| config.name == "Release")
+        .unwrap();
+
+    let output = temporary_output("backups");
+    fs::create_dir_all(&output).unwrap();
+    fs::write(output.join("compile_commands.json"), b"cmake database").unwrap();
+    let invalid_utf8 = [0xff, 0xfe, 0x00, 0x80];
+    fs::write(output.join(".clangd"), invalid_utf8).unwrap();
+    fs::write(output.join(".clangd.bak"), b"older backup").unwrap();
+
+    let mut state = PluginState::default();
+    let first = generator::generate(&output, &project, debug, &mut state).unwrap();
+    assert_eq!(first.backups.len(), 2);
+    assert_eq!(
+        fs::read(output.join("compile_commands.json.bak")).unwrap(),
+        b"cmake database"
+    );
+    assert_eq!(
+        fs::read(output.join(".clangd.bak")).unwrap(),
+        b"older backup"
+    );
+    assert_eq!(
+        fs::read(output.join(".clangd.bak.1")).unwrap(),
+        invalid_utf8
+    );
+
+    let second = generator::generate(&output, &project, release, &mut state).unwrap();
+    assert!(second.backups.is_empty());
+    let _ = fs::remove_dir_all(&output);
 }

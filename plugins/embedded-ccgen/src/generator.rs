@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
@@ -43,6 +46,7 @@ pub fn generate(
     workspace: &Path,
     project: &Project,
     config: &Config,
+    state: &mut PluginState,
 ) -> Result<GenerationSummary, String> {
     let workspace = normalize_lexical(workspace);
     let project_dir = project
@@ -65,15 +69,29 @@ pub fn generate(
     let database_path = workspace.join("compile_commands.json");
     let database_text = serde_json::to_string_pretty(&entries)
         .map_err(|error| format!("Failed to serialize compile database: {error}"))?;
-    write_atomic(&database_path, format!("{database_text}\n").as_bytes())?;
+    let database_bytes = format!("{database_text}\n").into_bytes();
+    let mut backups = Vec::new();
+    replace_output(
+        &database_path,
+        &database_bytes,
+        &mut state.last_database_hash,
+        &mut backups,
+    )?;
 
     let clangd_path = workspace.join(".clangd");
     let clangd = clangd_config(project.ide);
-    write_clangd(&clangd_path, &clangd)?;
+    let clangd_bytes = clangd.into_bytes();
+    replace_output(
+        &clangd_path,
+        &clangd_bytes,
+        &mut state.last_clangd_hash,
+        &mut backups,
+    )?;
 
     let cache_dir = state_dir(&workspace).join("databases");
     let cache_path = cache_dir.join(cache_file_name(project, &config.name));
-    write_atomic(&cache_path, format!("{database_text}\n").as_bytes())?;
+    write_atomic(&cache_path, &database_bytes)?;
+    save_state(&workspace, state)?;
 
     Ok(GenerationSummary {
         project: project.path.clone(),
@@ -84,6 +102,7 @@ pub fn generate(
         database_path,
         clangd_path,
         cache_path,
+        backups,
     })
 }
 
@@ -186,17 +205,50 @@ fn clangd_config(ide: Ide) -> String {
     )
 }
 
-fn write_clangd(path: &Path, text: &str) -> Result<(), String> {
-    if let Ok(existing) = fs::read_to_string(path)
-        && !existing.contains(GENERATED_MARKER)
-    {
-        let backup = path.with_extension("clangd.bak");
-        if !backup.exists() {
-            fs::write(&backup, existing.as_bytes())
-                .map_err(|error| format!("Failed to back up {}: {error}", path.display()))?;
+fn replace_output(
+    path: &Path,
+    new_bytes: &[u8],
+    previous_hash: &mut Option<String>,
+    backups: &mut Vec<PathBuf>,
+) -> Result<(), String> {
+    match fs::read(path) {
+        Ok(existing) if existing != new_bytes => {
+            let existing_hash = fingerprint(&existing);
+            if previous_hash.as_deref() != Some(existing_hash.as_str()) {
+                backups.push(backup_existing(path)?);
+            }
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(format!("Failed to read {}: {error}", path.display()));
         }
     }
-    write_atomic(path, text.as_bytes())
+    write_atomic(path, new_bytes)?;
+    *previous_hash = Some(fingerprint(new_bytes));
+    Ok(())
+}
+
+fn backup_existing(path: &Path) -> Result<PathBuf, String> {
+    let file_name = path
+        .file_name()
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "output".to_string());
+    let base = path.with_file_name(format!("{file_name}.bak"));
+    let mut backup = base.clone();
+    let mut index = 1u64;
+    while backup.exists() {
+        backup = path.with_file_name(format!("{file_name}.bak.{index}"));
+        index += 1;
+    }
+    fs::copy(path, &backup).map_err(|error| {
+        format!(
+            "Failed to back up {} to {}: {error}",
+            path.display(),
+            backup.display()
+        )
+    })?;
+    Ok(backup)
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -204,39 +256,72 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         fs::create_dir_all(parent)
             .map_err(|error| format!("Failed to create {}: {error}", parent.display()))?;
     }
+    let temporary = unique_sidecar_path(path, "tmp");
+    write_synced(&temporary, bytes)?;
+    match fs::rename(&temporary, path) {
+        Ok(()) => return Ok(()),
+        Err(error) if !path.exists() => {
+            let _ = fs::remove_file(&temporary);
+            return Err(format!("Failed to replace {}: {error}", path.display()));
+        }
+        Err(_) => {}
+    }
+    let old = unique_sidecar_path(path, "old");
+    if let Err(error) = fs::rename(path, &old) {
+        let _ = fs::remove_file(&temporary);
+        return Err(format!(
+            "Failed to move {} aside for replacement: {error}",
+            path.display()
+        ));
+    }
+    match fs::rename(&temporary, path) {
+        Ok(()) => {
+            let _ = fs::remove_file(&old);
+            Ok(())
+        }
+        Err(error) => {
+            let _ = fs::remove_file(&temporary);
+            match fs::rename(&old, path) {
+                Ok(()) => Err(format!("Failed to replace {}: {error}", path.display())),
+                Err(restore_error) => Err(format!(
+                    "Failed to replace {}: {error}; original file kept at {} ({restore_error})",
+                    path.display(),
+                    old.display()
+                )),
+            }
+        }
+    }
+}
+
+fn write_synced(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut file = fs::File::create(path)
+        .map_err(|error| format!("Failed to create {}: {error}", path.display()))?;
+    if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+        let _ = fs::remove_file(path);
+        return Err(format!("Failed to write {}: {error}", path.display()));
+    }
+    Ok(())
+}
+
+fn unique_sidecar_path(path: &Path, suffix: &str) -> PathBuf {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
     let file_name = path
         .file_name()
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_else(|| "output".to_string());
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or_default();
-    let temporary = path.with_file_name(format!(".{file_name}.{}.{nonce}.tmp", std::process::id()));
-    fs::write(&temporary, bytes)
-        .map_err(|error| format!("Failed to write {}: {error}", temporary.display()))?;
-    let mut last_error = None;
-    for _ in 0..5 {
-        if path.exists()
-            && let Err(error) = fs::remove_file(path)
-        {
-            last_error = Some(error);
-            std::thread::sleep(std::time::Duration::from_millis(10));
-            continue;
-        }
-        match fs::rename(&temporary, path) {
-            Ok(()) => return Ok(()),
-            Err(error) => {
-                last_error = Some(error);
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-        }
-    }
-    let _ = fs::remove_file(&temporary);
-    match last_error {
-        Some(error) => Err(format!("Failed to replace {}: {error}", path.display())),
-        None => Err(format!("Failed to replace {}", path.display())),
-    }
+    let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
+    path.with_file_name(format!(
+        ".{file_name}.{}.{nonce}.{sequence}.{suffix}",
+        std::process::id()
+    ))
+}
+
+fn fingerprint(bytes: &[u8]) -> String {
+    format!("{:016x}", fnv1a_64(bytes))
 }
 
 fn cache_file_name(project: &Project, config_name: &str) -> String {

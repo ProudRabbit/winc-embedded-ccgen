@@ -267,7 +267,7 @@ impl App {
             return false;
         };
         self.persist_selection();
-        match generator::generate(&workspace, &project, &config) {
+        match generator::generate(&workspace, &project, &config, &mut self.persistent) {
             Ok(summary) => {
                 let text = self.i18n.format(
                     "status.generated",
@@ -326,10 +326,20 @@ impl App {
         }
         self.update_status_item();
         if success {
-            notify(
-                "winc/notify",
-                json!({ "message": self.i18n.t("notice.generated") }),
-            );
+            let mut message = self.i18n.t("notice.generated");
+            if let Some(summary) = &self.last_result
+                && !summary.backups.is_empty()
+            {
+                let files = summary
+                    .backups
+                    .iter()
+                    .map(|path| path.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                message.push('\n');
+                message.push_str(&self.i18n.format("notice.backups", &[("files", files)]));
+            }
+            notify("winc/notify", json!({ "message": message }));
         }
         success
     }
@@ -632,7 +642,8 @@ fn run_cli(args: &[String]) -> Option<i32> {
         eprintln!("The selected project has no usable target.");
         return Some(1);
     };
-    match generator::generate(&workspace, project, config) {
+    let mut state = generator::load_state(&workspace);
+    match generator::generate(&workspace, project, config, &mut state) {
         Ok(summary) => {
             println!(
                 "Generated {} entries for {} / {}",

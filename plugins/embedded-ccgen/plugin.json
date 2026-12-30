@@ -7,7 +7,7 @@
   "name": "%plugin.name%",
   "description": "%plugin.description%",
   "version": "0.1.0",
-  "winc": ">=0.3.602",
+  "winc": ">=0.4.0",
   "platforms": ["windows"],
   "permissions": [
     { "kind": "process", "command": "${plugin:dir}/.winc-bin/winc-embedded-ccgen.exe" },
@@ -17,7 +17,7 @@
     "command": {
       "windows": "${plugin:dir}/.winc-bin/winc-embedded-ccgen.exe"
     },
-    "documents": ["*"],
+    "documents": ["c", "cpp"],
     "platforms": ["windows"],
     "binaries": {
       "windows-x64": {

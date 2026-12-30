@@ -1,8 +1,8 @@
 {
-  "plugin.name": "生成Embed编译数据库",
+  "plugin.name": "Embedded CCGen",
   "plugin.description": "Generate compile_commands.json and .clangd for Keil MDK and IAR projects.",
-  "page.title": "生成Embed编译数据库",
-  "button.open": "生成Embed编译数据库",
+  "page.title": "Compile Database",
+  "button.open": "Open Compile Database",
   "page.heading": "Projects and targets",
   "no.workspace": "Open a local folder to scan for Keil MDK and IAR projects.",
   "remote.unsupported": "Keil MDK and IAR projects on SSH hosts aren't supported. Open a local folder.",
@@ -22,6 +22,7 @@
   "status.generated": "Generated {files} entries for {target}.",
   "status.project_error": "Project error: {error}",
   "notice.generated": "Compile database generated. If clangd does not refresh automatically, run “Restart Language Server” from the command palette.",
+  "notice.backups": "Existing files were backed up before replacement: {files}",
   "details.title": "Selected target",
   "details.ide": "IDE",
   "details.project": "Project",
@@ -34,5 +35,6 @@
   "output.title": "Generated files",
   "output.database": "Compile database",
   "output.clangd": "clangd config",
-  "output.cache": "Target cache"
+  "output.cache": "Target cache",
+  "output.backup": "Backup"
 }

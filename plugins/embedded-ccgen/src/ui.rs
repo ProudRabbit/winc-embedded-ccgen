@@ -154,7 +154,7 @@ pub fn build_nodes(snapshot: &UiSnapshot<'_>) -> Vec<Value> {
             "id": "output-title",
             "text": tr.t("output.title")
         }));
-        let items = vec![
+        let mut items = vec![
             format!(
                 "{}: {}",
                 tr.t("output.database"),
@@ -167,6 +167,9 @@ pub fn build_nodes(snapshot: &UiSnapshot<'_>) -> Vec<Value> {
             ),
             format!("{}: {}", tr.t("output.cache"), summary.cache_path.display()),
         ];
+        for backup in &summary.backups {
+            items.push(format!("{}: {}", tr.t("output.backup"), backup.display()));
+        }
         nodes.push(json!({ "type": "list", "id": "generated-files", "items": items }));
     }
 
