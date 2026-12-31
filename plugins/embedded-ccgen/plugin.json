@@ -6,7 +6,7 @@
   "id": "proudrabbit.embedded-ccgen",
   "name": "%plugin.name%",
   "description": "%plugin.description%",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "winc": ">=0.4.0",
   "platforms": [
     "windows"
@@ -31,9 +31,14 @@
     ],
     "binaries": {
       "windows-x64": {
-        "url": "https://github.com/ProudRabbit/winc-embedded-ccgen/releases/download/v0.1.1/embedded-ccgen-windows-x64.zip",
-        "sha256": "c652c4191dc705b6233ca6bdc5c08b2f11d89cc9b668b4b6fd8581afd1117429",
-        "size": 324032
+        "url": "https://github.com/ProudRabbit/winc-embedded-ccgen/releases/download/v0.1.2/embedded-ccgen-windows-x64.zip",
+        "sha256": "e3f32447bdfded75dfab139184e7624e249e8d14e8ebc4410a94f702cff1db4c",
+        "size": 323988
+      },
+      "windows-arm64": {
+        "url": "https://github.com/ProudRabbit/winc-embedded-ccgen/releases/download/v0.1.2/embedded-ccgen-windows-arm64.zip",
+        "sha256": "d8ea65bcd39c4bfd7abd03b320d651cf7b3e6169e2006a875c1ed9ec6281a313",
+        "size": 297789
       }
     }
   },
