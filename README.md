@@ -14,7 +14,7 @@
 
 - [GitHub Releases](https://github.com/ProudRabbit/winc-embedded-ccgen/releases)
 - 开发模式：在 Winc 中加载 `plugins/embedded-ccgen` 目录
-- 预编译程序由 `plugin.json` 的 `main.binaries.windows-x64` 自动下载
+- 预编译程序由 `plugin.json` 的 `main.binaries.windows-x64` 和 `main.binaries.windows-arm64` 自动下载
 
 ## 支持范围
 

@@ -19,6 +19,9 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: Add Windows ARM64 target
+        run: rustup target add aarch64-pc-windows-msvc
+
       - name: Check formatting
         run: cargo fmt --manifest-path plugins/embedded-ccgen/Cargo.toml --all -- --check
 
@@ -28,17 +31,23 @@ jobs:
       - name: Test
         run: cargo test --manifest-path plugins/embedded-ccgen/Cargo.toml
 
-      - name: Build release
-        run: cargo build --release --manifest-path plugins/embedded-ccgen/Cargo.toml
+      - name: Build release (x64)
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc --manifest-path plugins/embedded-ccgen/Cargo.toml
 
-      - name: Package artifact
+      - name: Build release (arm64)
+        run: cargo build --release --locked --target aarch64-pc-windows-msvc --manifest-path plugins/embedded-ccgen/Cargo.toml
+
+      - name: Package artifacts
         shell: pwsh
         run: |
-          $exe = Resolve-Path "plugins/embedded-ccgen/target/release/winc-embedded-ccgen.exe"
-          $zip = Join-Path $PWD "embedded-ccgen-windows-x64.zip"
-          Compress-Archive -LiteralPath $exe -DestinationPath $zip -Force
+          $x64 = Resolve-Path "plugins/embedded-ccgen/target/x86_64-pc-windows-msvc/release/winc-embedded-ccgen.exe"
+          $arm64 = Resolve-Path "plugins/embedded-ccgen/target/aarch64-pc-windows-msvc/release/winc-embedded-ccgen.exe"
+          Compress-Archive -LiteralPath $x64 -DestinationPath "embedded-ccgen-windows-x64.zip" -Force
+          Compress-Archive -LiteralPath $arm64 -DestinationPath "embedded-ccgen-windows-arm64.zip" -Force
 
       - uses: actions/upload-artifact@v4
         with:
-          name: embedded-ccgen-windows-x64
-          path: embedded-ccgen-windows-x64.zip
+          name: embedded-ccgen-windows
+          path: |
+            embedded-ccgen-windows-x64.zip
+            embedded-ccgen-windows-arm64.zip

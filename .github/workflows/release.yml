@@ -29,6 +29,9 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: Add Windows ARM64 target
+        run: rustup target add aarch64-pc-windows-msvc
+
       - name: Validate release
         id: validate
         shell: pwsh
@@ -109,25 +112,37 @@ jobs:
       - name: Test
         run: cargo test --manifest-path plugins/embedded-ccgen/Cargo.toml
 
-      - name: Build release
-        run: cargo build --release --manifest-path plugins/embedded-ccgen/Cargo.toml
+      - name: Build release (x64)
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc --manifest-path plugins/embedded-ccgen/Cargo.toml
+
+      - name: Build release (arm64)
+        run: cargo build --release --locked --target aarch64-pc-windows-msvc --manifest-path plugins/embedded-ccgen/Cargo.toml
 
       - name: Package release
         id: package
         shell: pwsh
         run: |
-          $exe = Resolve-Path "plugins/embedded-ccgen/target/release/winc-embedded-ccgen.exe"
-          $zip = Join-Path $PWD "embedded-ccgen-windows-x64.zip"
-          Compress-Archive -LiteralPath $exe -DestinationPath $zip -Force
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          $size = (Get-Item $zip).Length
-          "hash=$hash" >> $env:GITHUB_OUTPUT
-          "size=$size" >> $env:GITHUB_OUTPUT
+          $x64Exe = Resolve-Path "plugins/embedded-ccgen/target/x86_64-pc-windows-msvc/release/winc-embedded-ccgen.exe"
+          $arm64Exe = Resolve-Path "plugins/embedded-ccgen/target/aarch64-pc-windows-msvc/release/winc-embedded-ccgen.exe"
+          $x64Zip = Join-Path $PWD "embedded-ccgen-windows-x64.zip"
+          $arm64Zip = Join-Path $PWD "embedded-ccgen-windows-arm64.zip"
+          Compress-Archive -LiteralPath $x64Exe -DestinationPath $x64Zip -Force
+          Compress-Archive -LiteralPath $arm64Exe -DestinationPath $arm64Zip -Force
+          $x64Hash = (Get-FileHash $x64Zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $arm64Hash = (Get-FileHash $arm64Zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $x64Size = (Get-Item $x64Zip).Length
+          $arm64Size = (Get-Item $arm64Zip).Length
+          "x64_hash=$x64Hash" >> $env:GITHUB_OUTPUT
+          "x64_size=$x64Size" >> $env:GITHUB_OUTPUT
+          "arm64_hash=$arm64Hash" >> $env:GITHUB_OUTPUT
+          "arm64_size=$arm64Size" >> $env:GITHUB_OUTPUT
 
       - uses: actions/upload-artifact@v4
         with:
-          name: embedded-ccgen-windows-x64
-          path: embedded-ccgen-windows-x64.zip
+          name: embedded-ccgen-windows
+          path: |
+            embedded-ccgen-windows-x64.zip
+            embedded-ccgen-windows-arm64.zip
 
       - name: Commit release metadata
         id: metadata
@@ -135,8 +150,10 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.validate.outputs.tag }}
           RELEASE_VERSION: ${{ steps.validate.outputs.version }}
-          PACKAGE_HASH: ${{ steps.package.outputs.hash }}
-          PACKAGE_SIZE: ${{ steps.package.outputs.size }}
+          X64_HASH: ${{ steps.package.outputs.x64_hash }}
+          X64_SIZE: ${{ steps.package.outputs.x64_size }}
+          ARM64_HASH: ${{ steps.package.outputs.arm64_hash }}
+          ARM64_SIZE: ${{ steps.package.outputs.arm64_size }}
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $false
@@ -144,13 +161,20 @@ jobs:
           $path = "plugins/embedded-ccgen/plugin.json"
           $manifest = Get-Content -Raw $path | ConvertFrom-Json
           $manifest.version = $env:RELEASE_VERSION
-          $binary = $manifest.main.binaries.'windows-x64'
-          if (-not $binary) {
+          $binaries = $manifest.main.binaries
+          $x64 = $binaries.'windows-x64'
+          if (-not $x64) {
             throw "plugin.json is missing main.binaries.windows-x64."
           }
-          $binary.url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/embedded-ccgen-windows-x64.zip"
-          $binary.sha256 = $env:PACKAGE_HASH
-          $binary.size = [int64]$env:PACKAGE_SIZE
+          $x64.url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/embedded-ccgen-windows-x64.zip"
+          $x64.sha256 = $env:X64_HASH
+          $x64.size = [int64]$env:X64_SIZE
+          $arm64 = [pscustomobject]@{
+            url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/embedded-ccgen-windows-arm64.zip"
+            sha256 = $env:ARM64_HASH
+            size = [int64]$env:ARM64_SIZE
+          }
+          $binaries | Add-Member -NotePropertyName 'windows-arm64' -NotePropertyValue $arm64 -Force
           $manifest | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8NoBOM $path
 
           git config user.name "github-actions[bot]"
@@ -192,21 +216,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.validate.outputs.tag }}
           RELEASE_COMMIT: ${{ steps.metadata.outputs.commit }}
-          PACKAGE_HASH: ${{ steps.package.outputs.hash }}
-          PACKAGE_SIZE: ${{ steps.package.outputs.size }}
+          X64_HASH: ${{ steps.package.outputs.x64_hash }}
+          X64_SIZE: ${{ steps.package.outputs.x64_size }}
+          ARM64_HASH: ${{ steps.package.outputs.arm64_hash }}
+          ARM64_SIZE: ${{ steps.package.outputs.arm64_size }}
         run: |
           $ErrorActionPreference = "Stop"
           $tag = $env:RELEASE_TAG
           $commit = $env:RELEASE_COMMIT
           $runUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
-          $notes = "Windows x64 build from GitHub Actions.`n`nRelease commit: $commit`nWorkflow run: $runUrl`nSHA-256: $env:PACKAGE_HASH`nSize: $env:PACKAGE_SIZE bytes"
+          $notes = "Windows x64 and ARM64 builds from GitHub Actions.`n`nRelease commit: $commit`nWorkflow run: $runUrl`n`nWindows x64:`nSHA-256: $env:X64_HASH`nSize: $env:X64_SIZE bytes`n`nWindows ARM64:`nSHA-256: $env:ARM64_HASH`nSize: $env:ARM64_SIZE bytes"
           if ($env:GITHUB_EVENT_NAME -eq "push") {
-            gh release create $tag "embedded-ccgen-windows-x64.zip" `
+            gh release create $tag "embedded-ccgen-windows-x64.zip" "embedded-ccgen-windows-arm64.zip" `
               --repo $env:GITHUB_REPOSITORY `
               --title $tag `
               --notes $notes
           } else {
-            gh release create $tag "embedded-ccgen-windows-x64.zip" `
+            gh release create $tag "embedded-ccgen-windows-x64.zip" "embedded-ccgen-windows-arm64.zip" `
               --repo $env:GITHUB_REPOSITORY `
               --target $commit `
               --title $tag `
@@ -221,13 +247,17 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.validate.outputs.tag }}
           RELEASE_COMMIT: ${{ steps.metadata.outputs.commit }}
-          PACKAGE_HASH: ${{ steps.package.outputs.hash }}
-          PACKAGE_SIZE: ${{ steps.package.outputs.size }}
+          X64_HASH: ${{ steps.package.outputs.x64_hash }}
+          X64_SIZE: ${{ steps.package.outputs.x64_size }}
+          ARM64_HASH: ${{ steps.package.outputs.arm64_hash }}
+          ARM64_SIZE: ${{ steps.package.outputs.arm64_size }}
         run: |
           $runUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
           "## Release $env:RELEASE_TAG" | Add-Content $env:GITHUB_STEP_SUMMARY
           "" | Add-Content $env:GITHUB_STEP_SUMMARY
           "- Release commit: $env:RELEASE_COMMIT" | Add-Content $env:GITHUB_STEP_SUMMARY
           "- Workflow run: $runUrl" | Add-Content $env:GITHUB_STEP_SUMMARY
-          "- SHA-256: $env:PACKAGE_HASH" | Add-Content $env:GITHUB_STEP_SUMMARY
-          "- Size: $env:PACKAGE_SIZE bytes" | Add-Content $env:GITHUB_STEP_SUMMARY
+          "- Windows x64 SHA-256: $env:X64_HASH" | Add-Content $env:GITHUB_STEP_SUMMARY
+          "- Windows x64 size: $env:X64_SIZE bytes" | Add-Content $env:GITHUB_STEP_SUMMARY
+          "- Windows ARM64 SHA-256: $env:ARM64_HASH" | Add-Content $env:GITHUB_STEP_SUMMARY
+          "- Windows ARM64 size: $env:ARM64_SIZE bytes" | Add-Content $env:GITHUB_STEP_SUMMARY

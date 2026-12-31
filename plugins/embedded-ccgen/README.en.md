@@ -1,7 +1,5 @@
 # Embedded CCGen
 
-English | [简体中文](README.md)
-
 **Embedded CCGen** is a Winc code plugin that generates a clangd compile database and `.clangd` configuration for Keil MDK and IAR Embedded Workbench projects that do not directly export `compile_commands.json`.
 
 ## Features
@@ -44,7 +42,7 @@ The toolchain location can also be specified with `IAR_ROOT`, `EWARM_ROOT`, `KEI
   ```text
   plugins/embedded-ccgen
   ```
-- **Prebuilt program**: `main.binaries.windows-x64` points to the GitHub Release asset:
+- **Prebuilt programs**: `main.binaries.windows-x64` and `main.binaries.windows-arm64` point to the GitHub Release assets:
   https://github.com/ProudRabbit/winc-embedded-ccgen/releases
 
 The first activation asks for approval to:

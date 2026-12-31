@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Build and publish Windows x64 and Windows ARM64 binaries.
+- Remove Chinese navigation links from the English READMEs.
+
 ## 0.1.1
 
 - Split CI and release workflows so GitHub Actions builds and publishes releases.

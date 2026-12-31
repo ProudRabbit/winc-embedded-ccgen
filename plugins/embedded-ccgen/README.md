@@ -44,7 +44,7 @@
   ```text
   plugins/embedded-ccgen
   ```
-- **预编译程序**：`plugin.json` 的 `main.binaries.windows-x64` 指向 GitHub Release 资产：
+- **预编译程序**：`plugin.json` 的 `main.binaries.windows-x64` 和 `main.binaries.windows-arm64` 指向 GitHub Release 资产：
   https://github.com/ProudRabbit/winc-embedded-ccgen/releases
 
 首次启用需要批准：
